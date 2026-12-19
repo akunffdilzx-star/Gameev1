@@ -68,7 +68,8 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
             currentAuth.addAuthStateListener(authListener)
             currentAuth.currentUser?.let { startObservingMyRooms(it.uid) }
         } else {
-            _errorMessage.value = FirebaseSafe.MISSING_CONFIG_MESSAGE
+            _errorMessage.value =
+                "${FirebaseSafe.MISSING_CONFIG_MESSAGE}\n\n${FirebaseSafe.buildDiagnostics(getApplication())}"
         }
     }
 
@@ -79,7 +80,8 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
     fun signInWithGoogle(context: Context, playerName: String, avatarIndex: Int) {
         if (auth == null && FirebaseSafe.authOrNull(context) == null) {
             _authState.value = OnlineAuthUiState.SignedOut
-            _errorMessage.value = FirebaseSafe.MISSING_CONFIG_MESSAGE
+            _errorMessage.value =
+                "${FirebaseSafe.MISSING_CONFIG_MESSAGE}\n\n${FirebaseSafe.buildDiagnostics(context)}"
             return
         }
         viewModelScope.launch {

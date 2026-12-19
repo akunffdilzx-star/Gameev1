@@ -170,12 +170,23 @@ fun AuthGateScreen(
 
                         if (!errorMessage.isNullOrBlank()) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            Text(
-                                text = errorMessage,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = FluxCoral,
-                                textAlign = TextAlign.Center
-                            )
+                            androidx.compose.foundation.text.selection.SelectionContainer {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(FluxCoral.copy(alpha = 0.14f))
+                                        .border(1.dp, FluxCoral.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                        .padding(12.dp)
+                                ) {
+                                    Text(
+                                        text = errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = FluxCoral,
+                                        textAlign = TextAlign.Start
+                                    )
+                                }
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(22.dp))

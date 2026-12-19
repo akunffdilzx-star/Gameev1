@@ -45,7 +45,7 @@ object FirebaseAuthHelper {
             ?: return AuthResult.Error("Konteks tampilan tidak tersedia untuk login Google.")
 
         if (FirebaseSafe.authOrNull(activity) == null) {
-            return AuthResult.Error(FirebaseSafe.MISSING_CONFIG_MESSAGE)
+            return AuthResult.Error("${FirebaseSafe.MISSING_CONFIG_MESSAGE}\n\n${FirebaseSafe.buildDiagnostics(activity)}")
         }
 
         val webClientResId = activity.resources.getIdentifier(
@@ -55,13 +55,13 @@ object FirebaseAuthHelper {
         )
         if (webClientResId == 0) {
             Log.e(TAG, "default_web_client_id resource not found for package=${activity.packageName}")
-            return AuthResult.Error(FirebaseSafe.MISSING_CONFIG_MESSAGE)
+            return AuthResult.Error("${FirebaseSafe.MISSING_CONFIG_MESSAGE}\n\n${FirebaseSafe.buildDiagnostics(activity)}")
         }
         val webClientId = activity.getString(webClientResId).trim()
         if (webClientId.isEmpty()) {
             Log.e(TAG, "default_web_client_id resource is empty")
             return AuthResult.Error(
-                "Web Client ID Google belum tersedia di konfigurasi Firebase."
+                "Web Client ID Google belum tersedia di konfigurasi Firebase.\n\n${FirebaseSafe.buildDiagnostics(activity)}"
             )
         }
         val credentialManager = CredentialManager.create(activity)
@@ -118,17 +118,17 @@ object FirebaseAuthHelper {
             throw e
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-            val raw = e.errorMessage?.toString() ?: e.message.orEmpty()
-            val looksLikeConfigError = raw.contains("28444") ||
-                raw.contains("developer console", ignoreCase = true) ||
-                raw.contains("reauth", ignoreCase = true) ||
-                raw.contains("configuration", ignoreCase = true) ||
-                raw.contains("sha", ignoreCase = true)
-            if (looksLikeConfigError) {
-                InternalCredResult.Failed(formatCredentialError(e.type, raw))
+            val raw = (e.errorMessage?.toString() ?: e.message.orEmpty()).trim()
+            val detail = if (raw.isNotEmpty()) raw else "Dialog login dibatalkan/ditolak oleh Google Play Services."
+            val shaMismatch = FirebaseSafe.getAppSha1(activity)?.let {
+                !it.equals(FirebaseSafe.EXPECTED_DEBUG_SHA1, ignoreCase = true)
+            } ?: false
+            val prefix = if (shaMismatch) {
+                "SHA-1 APK ini tidak cocok dengan Firebase sehingga login Google ditolak."
             } else {
-                InternalCredResult.Cancelled
+                "Login dibatalkan/ditolak: $detail"
             }
+            InternalCredResult.Failed(prefix)
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credential returned: ${e.message}", e)
             InternalCredResult.RetryWithFallback(InternalCredResult.NoCred)
@@ -187,18 +187,22 @@ object FirebaseAuthHelper {
                 } catch (e: FirebaseAuthException) {
                     Log.e(TAG, "Firebase auth failed [${e.errorCode}]: ${e.message}", e)
                     AuthResult.Error(
-                        "Autentikasi Firebase gagal [${e.errorCode}]: ${e.localizedMessage ?: "cek konfigurasi Google Sign-In di Firebase."}"
+                        "Autentikasi Firebase gagal [${e.errorCode}]: ${e.localizedMessage ?: "cek konfigurasi Google Sign-In di Firebase."}\n\n${FirebaseSafe.buildDiagnostics(context)}"
                     )
                 } catch (e: Throwable) {
                     Log.e(TAG, "Firebase auth failed", e)
-                    AuthResult.Error(e.localizedMessage ?: "Autentikasi Firebase gagal.")
+                    AuthResult.Error(
+                        "${e.localizedMessage ?: "Autentikasi Firebase gagal."}\n\n${FirebaseSafe.buildDiagnostics(context)}"
+                    )
                 }
             }
             InternalCredResult.Cancelled -> AuthResult.Cancelled
             InternalCredResult.NoCred, is InternalCredResult.RetryWithFallback -> AuthResult.Error(
-                "Tidak ada akun Google yang ditemukan di perangkat. Tambahkan akun Google di Pengaturan perangkat untuk Mabar Online."
+                "Tidak ada akun Google yang ditemukan di perangkat. Tambahkan akun Google di Pengaturan perangkat untuk Mabar Online.\n\n${FirebaseSafe.buildDiagnostics(context)}"
             )
-            is InternalCredResult.Failed -> AuthResult.Error(res.message)
+            is InternalCredResult.Failed -> AuthResult.Error(
+                "${res.message}\n\n${FirebaseSafe.buildDiagnostics(context)}"
+            )
         }
     }
 
