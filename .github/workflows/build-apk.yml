@@ -56,6 +56,9 @@ jobs:
           else
             echo "::warning::app/google-services.json not found. APK will compile, but add GOOGLE_SERVICES_JSON_BASE64 secret for Google Sign-In & Firestore."
           fi
+          if [ -f "app/google-services.json" ]; then
+            python3 -c 'import json,sys; d=json.load(open("app/google-services.json")); cs=[c for c in d.get("client",[]) if c.get("client_info",{}).get("android_client_info",{}).get("package_name")=="com.fluxparty.multigame"]; assert cs, "com.fluxparty.multigame not found in app/google-services.json"; k=(cs[0].get("api_key") or [{}])[0].get("current_key",""); assert len(k)==39 and k.startswith("AIza"), f"Corrupted api_key in app/google-services.json (len={len(k)}, expected 39)"; print(f"Verified app/google-services.json for com.fluxparty.multigame (api_key len={len(k)})")'
+          fi
 
       - name: Prepare debug keystore (matches Firebase SHA-1)
         run: |
@@ -63,6 +66,7 @@ jobs:
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
           elif [ ! -f "debug.keystore" ]; then
+            echo "::warning::debug.keystore.base64 not found; fallback keystore SHA-1 will NOT match Firebase Google Sign-In!"
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -72,8 +76,8 @@ jobs:
               -keysize 2048 \
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
-            echo "Generated fallback debug.keystore"
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4

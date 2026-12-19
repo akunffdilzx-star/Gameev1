@@ -3,21 +3,25 @@ package com.example.online
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
@@ -28,6 +32,7 @@ sealed interface AuthResult {
 }
 
 object FirebaseAuthHelper {
+    private const val TAG = "Auth"
 
     tailrec fun Context?.findActivity(): Activity? = when (this) {
         is Activity -> this
@@ -39,28 +44,32 @@ object FirebaseAuthHelper {
         val activity = context.findActivity()
             ?: return AuthResult.Error("Konteks tampilan tidak tersedia untuk login Google.")
 
+        if (FirebaseSafe.authOrNull(activity) == null) {
+            return AuthResult.Error(FirebaseSafe.MISSING_CONFIG_MESSAGE)
+        }
+
         val webClientResId = activity.resources.getIdentifier(
             "default_web_client_id",
             "string",
             activity.packageName
         )
         if (webClientResId == 0) {
-            return AuthResult.Error(
-                "Konfigurasi Firebase (google-services.json) belum terpasang di build APK ini."
-            )
+            Log.e(TAG, "default_web_client_id resource not found for package=${activity.packageName}")
+            return AuthResult.Error(FirebaseSafe.MISSING_CONFIG_MESSAGE)
         }
         val webClientId = activity.getString(webClientResId).trim()
         if (webClientId.isEmpty()) {
+            Log.e(TAG, "default_web_client_id resource is empty")
             return AuthResult.Error(
                 "Web Client ID Google belum tersedia di konfigurasi Firebase."
             )
         }
         val credentialManager = CredentialManager.create(activity)
 
-        // Primary explicit Sign-In with Google flow
+        // Primary explicit Sign-In with Google flow (one option per GetCredentialRequest)
         val explicitOption = GetSignInWithGoogleOption.Builder(webClientId).build()
         val explicitResult = tryCredentialOption(activity, credentialManager, explicitOption)
-        if (explicitResult !is InternalCredResult.NoCred) {
+        if (explicitResult !is InternalCredResult.RetryWithFallback) {
             return mapToAuthResult(activity, explicitResult)
         }
 
@@ -69,13 +78,20 @@ object FirebaseAuthHelper {
             .setFilterByAuthorizedAccounts(false)
             .setServerClientId(webClientId)
             .build()
-        return mapToAuthResult(activity, tryCredentialOption(activity, credentialManager, fallbackOption))
+        val fallbackResult = tryCredentialOption(activity, credentialManager, fallbackOption)
+        val finalResult = if (fallbackResult is InternalCredResult.RetryWithFallback) {
+            fallbackResult.lastFailure ?: InternalCredResult.NoCred
+        } else {
+            fallbackResult
+        }
+        return mapToAuthResult(activity, finalResult)
     }
 
     private sealed interface InternalCredResult {
         data class Token(val idToken: String) : InternalCredResult
         data object Cancelled : InternalCredResult
         data object NoCred : InternalCredResult
+        data class RetryWithFallback(val lastFailure: InternalCredResult? = null) : InternalCredResult
         data class Failed(val message: String) : InternalCredResult
     }
 
@@ -100,14 +116,55 @@ object FirebaseAuthHelper {
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (_: GetCredentialCancellationException) {
-            InternalCredResult.Cancelled
-        } catch (_: NoCredentialException) {
-            InternalCredResult.NoCred
+        } catch (e: GetCredentialCancellationException) {
+            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            val raw = e.errorMessage?.toString() ?: e.message.orEmpty()
+            val looksLikeConfigError = raw.contains("28444") ||
+                raw.contains("developer console", ignoreCase = true) ||
+                raw.contains("reauth", ignoreCase = true) ||
+                raw.contains("configuration", ignoreCase = true) ||
+                raw.contains("sha", ignoreCase = true)
+            if (looksLikeConfigError) {
+                InternalCredResult.Failed(formatCredentialError(e.type, raw))
+            } else {
+                InternalCredResult.Cancelled
+            }
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credential returned: ${e.message}", e)
+            InternalCredResult.RetryWithFallback(InternalCredResult.NoCred)
+        } catch (e: GetCredentialProviderConfigurationException) {
+            Log.e(TAG, "Credential provider configuration error: ${e.message}", e)
+            InternalCredResult.RetryWithFallback(
+                InternalCredResult.Failed(formatCredentialError(e.type, e.errorMessage?.toString() ?: e.message.orEmpty()))
+            )
+        } catch (e: GetCredentialUnsupportedException) {
+            Log.e(TAG, "Credential option unsupported: ${e.message}", e)
+            InternalCredResult.RetryWithFallback(
+                InternalCredResult.Failed(formatCredentialError(e.type, e.errorMessage?.toString() ?: e.message.orEmpty()))
+            )
         } catch (e: GetCredentialException) {
-            InternalCredResult.Failed(e.localizedMessage ?: "Gagal masuk dengan Google.")
+            val raw = e.errorMessage?.toString() ?: e.localizedMessage.orEmpty()
+            Log.e(TAG, "Google Sign-In failed (${e.type}): $raw", e)
+            InternalCredResult.Failed(formatCredentialError(e.type, raw))
         } catch (e: Throwable) {
+            Log.e(TAG, "Unexpected Google Sign-In failure", e)
             InternalCredResult.Failed(e.localizedMessage ?: "Terjadi kesalahan saat masuk.")
+        }
+    }
+
+    private fun formatCredentialError(type: String, rawMessage: String): String {
+        val clean = rawMessage.trim()
+        return when {
+            clean.contains("28444") || clean.contains("developer", ignoreCase = true) || clean.contains("[10]") ->
+                "Login Google ditolak konfigurasi Firebase (kemungkinan SHA-1 APK tidak cocok dengan Firebase). Detail: $clean"
+            clean.contains("16") || clean.contains("reauth", ignoreCase = true) ->
+                "Google Play Services tidak bisa memverifikasi akun ($clean). Pastikan SHA-1 APK cocok & Google Play Services terbaru."
+            clean.contains("network", ignoreCase = true) || clean.contains("[7]") ->
+                "Koneksi internet bermasalah saat menghubungi Google. Coba lagi."
+            clean.isNotEmpty() ->
+                "Gagal masuk dengan Google: $clean ($type)"
+            else ->
+                "Gagal masuk dengan Google ($type)."
         }
     }
 
@@ -127,12 +184,18 @@ object FirebaseAuthHelper {
                     }
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: FirebaseAuthException) {
+                    Log.e(TAG, "Firebase auth failed [${e.errorCode}]: ${e.message}", e)
+                    AuthResult.Error(
+                        "Autentikasi Firebase gagal [${e.errorCode}]: ${e.localizedMessage ?: "cek konfigurasi Google Sign-In di Firebase."}"
+                    )
                 } catch (e: Throwable) {
+                    Log.e(TAG, "Firebase auth failed", e)
                     AuthResult.Error(e.localizedMessage ?: "Autentikasi Firebase gagal.")
                 }
             }
             InternalCredResult.Cancelled -> AuthResult.Cancelled
-            InternalCredResult.NoCred -> AuthResult.Error(
+            InternalCredResult.NoCred, is InternalCredResult.RetryWithFallback -> AuthResult.Error(
                 "Tidak ada akun Google yang ditemukan di perangkat. Tambahkan akun Google di Pengaturan perangkat untuk Mabar Online."
             )
             is InternalCredResult.Failed -> AuthResult.Error(res.message)
@@ -140,12 +203,15 @@ object FirebaseAuthHelper {
     }
 
     suspend fun signOut(context: Context) {
-        FirebaseSafe.authOrNull(context)?.signOut()
-        withContext(Dispatchers.Main) {
-            try {
-                CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
-            } catch (_: Throwable) {
+        withContext(NonCancellable) {
+            withContext(Dispatchers.Main) {
+                try {
+                    CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                }
             }
+            FirebaseSafe.authOrNull(context)?.signOut()
         }
     }
 }
