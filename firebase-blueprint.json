@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "userProfile": {
+      "title": "User Profile",
+      "description": "Authenticated online player profile with unique friend ID, nickname, coins, and season cosmetics.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID" },
+        "uniqueId": { "type": "string", "description": "Public shareable 5-digit numeric friend code (10000-99999)" },
+        "nickname": { "type": "string", "description": "Unique player nickname" },
+        "nicknameSet": { "type": "boolean", "description": "Whether player completed nickname onboarding" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "avatarIndex": { "type": "integer", "description": "Avatar index 0..5" },
+        "coins": { "type": "integer", "description": "Season reward coins" },
+        "equippedBorder": { "type": "string", "description": "Active avatar border ID" },
+        "equippedTitle": { "type": "string", "description": "Active rank title" },
+        "equippedSkin": { "type": "string", "description": "Active special skin ID (Abadi)" },
+        "ownedBorders": { "type": "array", "items": { "type": "string" } },
+        "ownedTitles": { "type": "array", "items": { "type": "string" } },
+        "ownedSkins": { "type": "array", "items": { "type": "string" } },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "avatarIndex", "createdAt", "updatedAt"]
+    },
+    "playerIdLookup": {
+      "title": "Player ID Lookup",
+      "description": "Direct get-only lookup mapping 5-digit uniqueId (10000-99999) to player public card for adding friends.",
+      "type": "object",
+      "properties": {
+        "uniqueId": { "type": "string" },
+        "uid": { "type": "string" },
+        "nickname": { "type": "string" },
+        "avatarIndex": { "type": "integer" },
+        "rankTier": { "type": "string" },
+        "rankLevel": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uniqueId", "uid", "nickname", "avatarIndex", "rankTier", "rankLevel", "updatedAt"]
+    },
+    "friendship": {
+      "title": "Friendship",
+      "description": "Symmetric friend request and accepted friendship between two UIDs.",
+      "type": "object",
+      "properties": {
+        "pairId": { "type": "string" },
+        "uids": { "type": "array", "items": { "type": "string" } },
+        "requesterUid": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "status": { "type": "string", "description": "pending | accepted" },
+        "requesterName": { "type": "string" },
+        "requesterUniqueId": { "type": "string" },
+        "requesterAvatar": { "type": "integer" },
+        "targetName": { "type": "string" },
+        "targetUniqueId": { "type": "string" },
+        "targetAvatar": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pairId", "uids", "requesterUid", "targetUid", "status", "createdAt", "updatedAt"]
+    },
+    "roomInvite": {
+      "title": "Room Invite",
+      "description": "Direct invite sent to a friend to join an online mabar room.",
+      "type": "object",
+      "properties": {
+        "fromUid": { "type": "string" },
+        "toUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "fromUniqueId": { "type": "string" },
+        "fromAvatar": { "type": "integer" },
+        "roomCode": { "type": "string" },
+        "gameId": { "type": "string" },
+        "status": { "type": "string", "description": "pending | accepted | declined" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fromUid", "toUid", "fromName", "roomCode", "gameId", "status", "createdAt", "updatedAt"]
+    },
+    "playerRank": {
+      "title": "Player Season Rank",
+      "description": "Current seasonal rank progress and leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "nickname": { "type": "string" },
+        "uniqueId": { "type": "string" },
+        "avatarIndex": { "type": "integer" },
+        "seasonId": { "type": "string" },
+        "tier": { "type": "string" },
+        "level": { "type": "integer" },
+        "stars": { "type": "integer" },
+        "totalStars": { "type": "integer" },
+        "highestTier": { "type": "string" },
+        "highestLevel": { "type": "integer" },
+        "highestStars": { "type": "integer" },
+        "highestTotalStars": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "winStreak": { "type": "integer" },
+        "lastResetFromSeasonId": { "type": "string" },
+        "pendingResetPopupJson": { "type": "string" },
+        "isOnline": { "type": "boolean", "description": "Live online/offline presence flag" },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "Last heartbeat server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "nickname", "seasonId", "tier", "level", "stars", "totalStars", "highestTier", "highestLevel", "highestStars", "highestTotalStars", "updatedAt"]
+    },
+    "rankHistory": {
+      "title": "Rank Season History",
+      "description": "Immutable archive of past seasons under /ranks/{uid}/history/{seasonId}.",
+      "type": "object",
+      "properties": {
+        "seasonId": { "type": "string" },
+        "finalTier": { "type": "string" },
+        "finalLevel": { "type": "integer" },
+        "finalStars": { "type": "integer" },
+        "highestTier": { "type": "string" },
+        "highestLevel": { "type": "integer" },
+        "highestStars": { "type": "integer" },
+        "totalStars": { "type": "integer" },
+        "resetToTier": { "type": "string" },
+        "resetToLevel": { "type": "integer" },
+        "resetToStars": { "type": "integer" },
+        "rewardCoins": { "type": "integer" },
+        "rewardBorder": { "type": "string" },
+        "rewardTitle": { "type": "string" },
+        "rewardSkin": { "type": "string" },
+        "endedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seasonId", "finalTier", "finalLevel", "finalStars", "highestTier", "highestLevel", "highestStars", "totalStars", "endedAt"]
+    },
+    "mabarRoom": {
+      "title": "Online Mabar Room",
+      "description": "Cross-network multiplayer game room keyed by 6-character roomCode.",
+      "type": "object",
+      "properties": {
+        "roomCode": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "gameId": { "type": "string" },
+        "status": { "type": "string" },
+        "maxPlayers": { "type": "integer" },
+        "memberUids": { "type": "array", "items": { "type": "string" } },
+        "players": { "type": "array", "items": { "type": "object" } },
+        "gameStateJson": { "type": "string" },
+        "turnUid": { "type": "string" },
+        "version": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["roomCode", "hostUid", "gameId", "status", "maxPlayers", "memberUids", "players", "gameStateJson", "turnUid", "version", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/userProfile" } },
+    "/playerIds/{uniqueId}": { "schema": { "$ref": "#/entities/playerIdLookup" } },
+    "/friendships/{pairId}": { "schema": { "$ref": "#/entities/friendship" } },
+    "/roomInvites/{inviteId}": { "schema": { "$ref": "#/entities/roomInvite" } },
+    "/ranks/{userId}": { "schema": { "$ref": "#/entities/playerRank" } },
+    "/ranks/{userId}/history/{seasonId}": { "schema": { "$ref": "#/entities/rankHistory" } },
+    "/rooms/{roomCode}": { "schema": { "$ref": "#/entities/mabarRoom" } }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Flux Party",
+  "description": "Koleksi 7 game party: Catur, Tebak Kata, UNO, UNO Flip, UNO No Mercy, Tebak Gambar, dan Capsa Banting dengan mabar online, teman, dan sistem rank.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
