@@ -61,23 +61,28 @@ jobs:
           fi
 
       - name: Prepare debug keystore (matches Firebase SHA-1)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f "debug.keystore.base64" ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > debug.keystore
+            echo "Decoded debug.keystore from DEBUG_KEYSTORE_BASE64 secret"
+          elif [ -f "debug.keystore.base64" ]; then
             tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
             echo "Decoded debug.keystore from debug.keystore.base64"
-          elif [ ! -f "debug.keystore" ]; then
-            echo "::warning::debug.keystore.base64 not found; fallback keystore SHA-1 will NOT match Firebase Google Sign-In!"
-            keytool -genkeypair -v \
-              -keystore debug.keystore \
-              -storepass android \
-              -alias androiddebugkey \
-              -keypass android \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          elif [ -f "debug.keystore" ]; then
+            echo "Using existing debug.keystore from repository"
+          else
+            echo "::error::debug.keystore.base64 / secret DEBUG_KEYSTORE_BASE64 tidak ditemukan! Tanpa keystore yang sama, SHA-1 APK akan acak dan Google Sign-In selalu ditolak Firebase."
+            exit 1
           fi
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256" || true
+          SHA_OUT="$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E 'SHA1|SHA256' || true)"
+          echo "$SHA_OUT"
+          if echo "$SHA_OUT" | grep -qi "34:3D:53:F8:8C:29:45:CF:65:A3:48:84:75:2C:8E:40:66:ED:CB:AB"; then
+            echo "SHA-1 MATCH: cocok dengan Firebase (34:3D:53:...:CB:AB)"
+          else
+            echo "::warning::SHA-1 keystore berbeda dari yang terdaftar di Firebase (34:3D:53:F8:8C:29:45:CF:65:A3:48:84:75:2C:8E:40:66:ED:CB:AB). Tambahkan SHA-1 ini di Firebase Console jika memang disengaja."
+          fi
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
