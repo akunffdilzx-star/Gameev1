@@ -84,7 +84,11 @@ class WebRtcVoiceService(context: Context) {
 
     private val turnUser: String = BuildConfig.OPENRELAY_TURN_USERNAME.trim()
     private val turnPass: String = BuildConfig.OPENRELAY_TURN_CREDENTIAL.trim()
-    val hasTurnConfigured: Boolean = turnUser.isNotEmpty() && turnPass.isNotEmpty()
+    val hasTurnConfigured: Boolean =
+        turnUser.isNotEmpty() &&
+            turnPass.isNotEmpty() &&
+            !turnUser.startsWith("YOUR_", ignoreCase = true) &&
+            !turnPass.startsWith("YOUR_", ignoreCase = true)
 
     private val _state = MutableStateFlow(
         VoiceChannelState(hasTurnConfigured = hasTurnConfigured)
