@@ -61,7 +61,7 @@ object FirebaseAuthHelper {
         val explicitOption = GetSignInWithGoogleOption.Builder(webClientId).build()
         val explicitResult = tryCredentialOption(activity, credentialManager, explicitOption)
         if (explicitResult !is InternalCredResult.NoCred) {
-            return mapToAuthResult(explicitResult)
+            return mapToAuthResult(activity, explicitResult)
         }
 
         // Fallback Google ID option allowing all saved Google accounts
@@ -69,7 +69,7 @@ object FirebaseAuthHelper {
             .setFilterByAuthorizedAccounts(false)
             .setServerClientId(webClientId)
             .build()
-        return mapToAuthResult(tryCredentialOption(activity, credentialManager, fallbackOption))
+        return mapToAuthResult(activity, tryCredentialOption(activity, credentialManager, fallbackOption))
     }
 
     private sealed interface InternalCredResult {
@@ -111,12 +111,14 @@ object FirebaseAuthHelper {
         }
     }
 
-    private suspend fun mapToAuthResult(res: InternalCredResult): AuthResult {
+    private suspend fun mapToAuthResult(context: Context, res: InternalCredResult): AuthResult {
         return when (res) {
             is InternalCredResult.Token -> {
                 try {
+                    val auth = FirebaseSafe.authOrNull(context)
+                        ?: return AuthResult.Error(FirebaseSafe.MISSING_CONFIG_MESSAGE)
                     val firebaseCred = GoogleAuthProvider.getCredential(res.idToken, null)
-                    val authRes = FirebaseAuth.getInstance().signInWithCredential(firebaseCred).await()
+                    val authRes = auth.signInWithCredential(firebaseCred).await()
                     val user = authRes.user
                     if (user != null) {
                         AuthResult.Success(user)
@@ -138,7 +140,7 @@ object FirebaseAuthHelper {
     }
 
     suspend fun signOut(context: Context) {
-        FirebaseAuth.getInstance().signOut()
+        FirebaseSafe.authOrNull(context)?.signOut()
         withContext(Dispatchers.Main) {
             try {
                 CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())

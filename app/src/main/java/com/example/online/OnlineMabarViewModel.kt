@@ -23,12 +23,12 @@ sealed interface OnlineAuthUiState {
 
 class OnlineMabarViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = OnlineMabarRepository(application.applicationContext)
-    private val auth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth? = FirebaseSafe.authOrNull(application.applicationContext)
     val voice = WebRtcVoiceService(application.applicationContext)
     val voiceState: StateFlow<VoiceChannelState> = voice.state
 
     private val _authState = MutableStateFlow<OnlineAuthUiState>(
-        auth.currentUser?.let { OnlineAuthUiState.SignedIn(it) } ?: OnlineAuthUiState.SignedOut
+        auth?.currentUser?.let { OnlineAuthUiState.SignedIn(it) } ?: OnlineAuthUiState.SignedOut
     )
     val authState: StateFlow<OnlineAuthUiState> = _authState.asStateFlow()
 
@@ -63,8 +63,13 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     init {
-        auth.addAuthStateListener(authListener)
-        auth.currentUser?.let { startObservingMyRooms(it.uid) }
+        val currentAuth = auth
+        if (currentAuth != null) {
+            currentAuth.addAuthStateListener(authListener)
+            currentAuth.currentUser?.let { startObservingMyRooms(it.uid) }
+        } else {
+            _errorMessage.value = FirebaseSafe.MISSING_CONFIG_MESSAGE
+        }
     }
 
     fun clearError() {
@@ -72,6 +77,11 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun signInWithGoogle(context: Context, playerName: String, avatarIndex: Int) {
+        if (auth == null && FirebaseSafe.authOrNull(context) == null) {
+            _authState.value = OnlineAuthUiState.SignedOut
+            _errorMessage.value = FirebaseSafe.MISSING_CONFIG_MESSAGE
+            return
+        }
         viewModelScope.launch {
             _authState.value = OnlineAuthUiState.SigningIn
             _errorMessage.value = null
@@ -110,7 +120,7 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
         avatarIndex: Int,
         micEnabled: Boolean
     ) {
-        val user = auth.currentUser ?: return
+        val user = auth?.currentUser ?: return
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
@@ -138,7 +148,7 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
         avatarIndex: Int,
         micEnabled: Boolean
     ) {
-        val user = auth.currentUser ?: return
+        val user = auth?.currentUser ?: return
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
@@ -166,7 +176,7 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
         micEnabled: Boolean,
         onRoomCreated: (String) -> Unit
     ) {
-        val user = auth.currentUser ?: return
+        val user = auth?.currentUser ?: return
         viewModelScope.launch {
             _isBusy.value = true
             _errorMessage.value = null
@@ -215,14 +225,14 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
     fun syncMicStateToActiveRoom(micEnabled: Boolean) {
         voice.setLocalMicEnabled(micEnabled)
         val room = _activeRoom.value ?: return
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         viewModelScope.launch {
             repo.updateMicStatus(room.roomCode, uid, micEnabled)
         }
     }
 
     fun joinOrSyncVoiceChannel(room: OnlineRoom, micEnabled: Boolean, hasRecordPermission: Boolean) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         if (!hasRecordPermission) {
             voice.setLocalMicEnabled(false)
             // Still join so player can listen to teammates even before granting mic permission
@@ -238,7 +248,7 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
 
     fun startOnlineGame() {
         val room = _activeRoom.value ?: return
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         val gameId = GameId.entries.firstOrNull { it.routeKey == room.gameId } ?: GameId.CHESS
         val minPlayers = com.example.data.GameCatalog.getById(gameId).minPlayers
         val distinctPlayerUids = room.players.map { it.uid }.filter { it.isNotBlank() }.distinct()
@@ -288,7 +298,7 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
 
     fun leaveActiveRoom() {
         val room = _activeRoom.value ?: return
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         activeRoomJob?.cancel()
         voice.leaveVoiceChannel()
         _activeRoom.value = null
@@ -314,7 +324,7 @@ class OnlineMabarViewModel(application: Application) : AndroidViewModel(applicat
 
     override fun onCleared() {
         super.onCleared()
-        auth.removeAuthStateListener(authListener)
+        auth?.removeAuthStateListener(authListener)
         voice.release()
     }
 }

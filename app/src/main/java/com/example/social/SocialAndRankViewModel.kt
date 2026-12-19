@@ -9,6 +9,7 @@ import com.example.rank.RankEngine
 import com.example.rank.RankHistoryDoc
 import com.example.rank.SeasonInfo
 import com.example.rank.SeasonResetOutcome
+import com.example.online.FirebaseSafe
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -20,7 +21,7 @@ import kotlinx.coroutines.launch
 
 class SocialAndRankViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = SocialAndRankRepository(application.applicationContext)
-    private val auth = FirebaseAuth.getInstance()
+    private val auth: FirebaseAuth? = FirebaseSafe.authOrNull(application.applicationContext)
 
     private val _accountProfile = MutableStateFlow<UserAccountProfile?>(null)
     val accountProfile: StateFlow<UserAccountProfile?> = _accountProfile.asStateFlow()
@@ -90,13 +91,13 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun retryInitUser(fallbackName: String, avatarIndex: Int) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         activeUid = null
         bindSignedInUser(uid, fallbackName, avatarIndex)
     }
 
     fun startPresenceHeartbeat() {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         heartbeatJob?.cancel()
         heartbeatJob = viewModelScope.launch {
             while (isActive) {
@@ -109,7 +110,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     fun stopPresenceHeartbeat() {
         heartbeatJob?.cancel()
         heartbeatJob = null
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         viewModelScope.launch {
             repo.setPresence(uid, isOnline = false)
         }
@@ -118,7 +119,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     suspend fun setOfflineBeforeSignOut() {
         heartbeatJob?.cancel()
         heartbeatJob = null
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         repo.setPresence(uid, isOnline = false)
     }
 
@@ -218,7 +219,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun saveNickname(nickname: String, avatarIndex: Int, onSaved: (String) -> Unit = {}) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         val profile = _accountProfile.value ?: return
         val cleaned = nickname.trim()
         if (cleaned.length < 2) {
@@ -245,7 +246,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun dismissResetPopup() {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
         _resetPopup.value = null
         if (uid != null) {
             viewModelScope.launch { repo.dismissResetPopup(uid) }
@@ -253,7 +254,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun equipCosmetics(borderId: String, title: String, skinId: String) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         viewModelScope.launch {
             repo.equipCosmetics(uid, borderId, title, skinId)
                 .onSuccess { _statusBanner.value = "Tampilan profil diperbarui!" }
@@ -262,7 +263,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun equipSkin(skinId: String, skinName: String) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         viewModelScope.launch {
             _isBusy.value = true
             val res = repo.equipSkinOnly(uid, skinId)
@@ -280,7 +281,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
         purchaseCosmeticItem(com.example.skins.CosmeticKind.TABLE, skinId, skinName, cost)
 
     fun equipCosmeticItem(kind: com.example.skins.CosmeticKind, itemId: String, itemName: String) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         viewModelScope.launch {
             _isBusy.value = true
             val res = repo.equipCosmeticItem(uid, kind, itemId)
@@ -304,7 +305,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun purchaseCosmeticItem(kind: com.example.skins.CosmeticKind, itemId: String, itemName: String, cost: Int) {
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         viewModelScope.launch {
             _isBusy.value = true
             val res = repo.purchaseCosmeticItem(uid, kind, itemId, cost)
@@ -430,7 +431,7 @@ class SocialAndRankViewModel(application: Application) : AndroidViewModel(applic
         isRankedEligible: Boolean = true
     ) {
         if (!isRankedEligible) return
-        val uid = auth.currentUser?.uid ?: return
+        val uid = auth?.currentUser?.uid ?: return
         val profile = _accountProfile.value ?: return
         val key = "${roomCode}_v${version}"
         if (!recordedRoomFinishKeys.add(key)) return
